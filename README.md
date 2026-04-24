@@ -1,4 +1,69 @@
-# Clean Architecture: Use Cases para a Entidade Product
+# Clean Architecture: Notification Pattern
+
+Implementação do **Notification Pattern** para validação de entidades de domínio, seguindo os princípios de Clean Architecture.
+
+## Notification Pattern
+
+O Notification Pattern permite acumular múltiplos erros de validação antes de lançar uma exceção, em vez de falhar no primeiro erro encontrado.
+
+### Componentes
+
+| Componente        | Arquivo                                                 | Descrição                                      |
+| ----------------- | ------------------------------------------------------- | ---------------------------------------------- |
+| NotificationError | `src/domain/@shared/notification/notification.error.ts` | Exceção customizada que agrupa múltiplos erros |
+| Entity (abstract) | `src/domain/@shared/entity/entity.abstract.ts`          | Classe base com sistema de notificação         |
+| Product           | `src/domain/product/entity/product.ts`                  | Entidade que implementa o padrão               |
+
+### Como funciona
+
+```typescript
+// 1. A validação adiciona erros ao notification
+validate(): void {
+  if (this._name.length === 0) {
+    this.notification.addError({
+      context: "product",
+      message: "Name is required",
+    });
+  }
+  if (this._price < 0) {
+    this.notification.addError({
+      context: "product",
+      message: "Price must be greater than zero",
+    });
+  }
+}
+
+// 2. No construtor, após validar, lança exceção com todos os erros
+if (this.notification.hasErrors()) {
+  throw new NotificationError(this.notification.getErrors());
+}
+```
+
+### Benefícios
+
+- **Múltiplos erros de uma vez**: O usuário vê todos os problemas, não apenas o primeiro
+- **Contexto nos erros**: Cada erro indica de qual entidade/contexto veio
+- **Mensagem formatada**: `"product: Name is required,product: Price must be greater than zero"`
+
+### Exemplo de teste
+
+```typescript
+it("should throw error when price is less than zero and name is empty", () => {
+  try {
+    new Product("123", "", -1);
+  } catch (error) {
+    expect(error).toBeInstanceOf(NotificationError);
+    expect(error.errors).toEqual([
+      { context: "product", message: "Name is required" },
+      { context: "product", message: "Price must be greater than zero" },
+    ]);
+  }
+});
+```
+
+---
+
+## Use Cases para a Entidade Product
 
 Implementação dos casos de uso (CRUD) para a entidade **Product** seguindo os princípios de Clean Architecture, com testes de unidade e integração.
 
@@ -33,6 +98,21 @@ npx jest
 npm run test:coverage
 ```
 
+### Testes da entidade Product
+
+```bash
+npx jest src/domain/product/entity/product.spec.ts --no-coverage
+```
+
+| Teste                                                             | Descrição                          |
+| ----------------------------------------------------------------- | ---------------------------------- |
+| should change name                                                | Altera o nome do produto           |
+| should change price                                               | Altera o preço do produto          |
+| should throw error when id is empty                               | Valida ID obrigatório              |
+| should throw error when name is empty                             | Valida nome obrigatório            |
+| should throw error when price is less than zero                   | Valida preço positivo              |
+| should throw error when price is less than zero and name is empty | Valida múltiplos erros simultâneos |
+
 ### Testes de um Use Case específico
 
 ```bash
@@ -51,12 +131,12 @@ npx jest src/usecase/product/update/ --no-coverage
 
 ## Use Cases implementados
 
-| Use Case | Descrição | Unit Test | Integration Test |
-|----------|-----------|-----------|-----------------|
-| Create | Criação de um produto | `create.product.unit.spec.ts` | `create.product.integration.spec.ts` |
-| Find | Busca de um produto por ID | `find.product.unit.spec.ts` | `find.product.integration.spec.ts` |
-| List | Listagem de todos os produtos | `list.product.unit.spec.ts` | `list.product.integration.spec.ts` |
-| Update | Atualização dos dados de um produto | `update.product.unit.spec.ts` | `update.product.integration.spec.ts` |
+| Use Case | Descrição                           | Unit Test                     | Integration Test                     |
+| -------- | ----------------------------------- | ----------------------------- | ------------------------------------ |
+| Create   | Criação de um produto               | `create.product.unit.spec.ts` | `create.product.integration.spec.ts` |
+| Find     | Busca de um produto por ID          | `find.product.unit.spec.ts`   | `find.product.integration.spec.ts`   |
+| List     | Listagem de todos os produtos       | `list.product.unit.spec.ts`   | `list.product.integration.spec.ts`   |
+| Update   | Atualização dos dados de um produto | `update.product.unit.spec.ts` | `update.product.integration.spec.ts` |
 
 ## API REST — Testes E2E de Product
 
@@ -64,14 +144,15 @@ Arquivo: `src/infrastructure/api/__tests__/product.e2e.spec.ts`
 
 ### Endpoints
 
-| Método | Rota      | Descrição              |
-|--------|-----------|------------------------|
-| POST   | /product  | Cria um produto        |
-| GET    | /product  | Lista todos os produtos |
+| Método | Rota     | Descrição               |
+| ------ | -------- | ----------------------- |
+| POST   | /product | Cria um produto         |
+| GET    | /product | Lista todos os produtos |
 
 ### POST /product
 
 **Body:**
+
 ```json
 { "name": "Product 1", "price": 100, "type": "a" }
 ```
@@ -80,6 +161,7 @@ Arquivo: `src/infrastructure/api/__tests__/product.e2e.spec.ts`
 - `type: "b"` — preço é dobrado
 
 **Resposta `200`:**
+
 ```json
 { "id": "uuid", "name": "Product 1", "price": 100 }
 ```
@@ -89,6 +171,7 @@ Arquivo: `src/infrastructure/api/__tests__/product.e2e.spec.ts`
 ### GET /product
 
 **Resposta `200`:**
+
 ```json
 [
   { "id": "uuid", "name": "Product 1", "price": 100 },
@@ -98,14 +181,14 @@ Arquivo: `src/infrastructure/api/__tests__/product.e2e.spec.ts`
 
 ### Casos de teste E2E
 
-| Teste | Descrição |
-|-------|-----------|
-| should create a product | POST tipo `a`, preço sem alteração |
-| should create a product-b | POST tipo `b`, preço dobrado |
-| should not create a product | POST sem price/type, espera 500 |
-| should not create a product with invalid type | POST com tipo desconhecido, espera 500 |
-| should not create a product with invalid price | POST com preço negativo, espera 500 |
-| should list all products | Cria 2 produtos, GET retorna array com 2 itens |
+| Teste                                          | Descrição                                      |
+| ---------------------------------------------- | ---------------------------------------------- |
+| should create a product                        | POST tipo `a`, preço sem alteração             |
+| should create a product-b                      | POST tipo `b`, preço dobrado                   |
+| should not create a product                    | POST sem price/type, espera 500                |
+| should not create a product with invalid type  | POST com tipo desconhecido, espera 500         |
+| should not create a product with invalid price | POST com preço negativo, espera 500            |
+| should list all products                       | Cria 2 produtos, GET retorna array com 2 itens |
 
 ### Rodando os testes E2E
 
@@ -118,10 +201,17 @@ npx jest src/infrastructure/api/__tests__/product.e2e.spec.ts --no-coverage
 ```
 src/
 ├── domain/
+│   ├── @shared/
+│   │   ├── entity/
+│   │   │   └── entity.abstract.ts
+│   │   └── notification/
+│   │       ├── notification.ts
+│   │       └── notification.error.ts
 │   └── product/
 │       ├── entity/
 │       │   ├── product.interface.ts
 │       │   ├── product.ts
+│       │   ├── product.spec.ts
 │       │   └── product-b.ts
 │       ├── factory/
 │       │   └── product.factory.ts
